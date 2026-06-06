@@ -1095,6 +1095,136 @@ int ScanRoot(const fs::path& root, const fs::path& outputList)
   return 0;
 }
 
+fs::path MakePass2TempListPath(const fs::path& listFile)
+{
+  return fs::path(listFile.wstring() + L".tmp");
+}
+
+int Pass2FromList(const fs::path& listFile)
+{
+  std::ifstream in(listFile, std::ios::binary);
+
+  if (!in)
+  {
+    std::cerr << "\r" << "Cannot open list file: "
+      << PathToUtf8(listFile) << "\n";
+    return 1;
+  }
+
+  const fs::path tmpList = MakePass2TempListPath(listFile);
+
+  DeleteFileIfExists(tmpList);
+
+  std::ofstream out(tmpList, std::ios::binary);
+
+  if (!out)
+  {
+    std::cerr << "\r" << "Cannot open temp list: "
+      << PathToUtf8(tmpList) << "\n";
+    return 1;
+  }
+
+  if (kWriteUtf8Bom)
+  {
+    const unsigned char bom[] = { 0xEF, 0xBB, 0xBF };
+    out.write(reinterpret_cast<const char*>(bom), sizeof(bom));
+  }
+
+  std::cout << "TASK pass2"
+    << " listFile=" << PathToUtf8(listFile)
+    << " tmpList=" << PathToUtf8(tmpList)
+    << "\n";
+
+  int checkedFileCount = 0;
+  int slowFileCount = 0;
+  int skipCount = 0;
+
+  std::string line;
+
+  BeginFileProgress();
+
+  while (std::getline(in, line))
+  {
+    line = TrimLineEnd(line);
+    RemoveUtf8BomIfPresent(line);
+
+    if (line.empty())
+      continue;
+
+    fs::path file;
+
+    if (!ParseSlowListPath(line, file))
+    {
+      ClearFileProgressLine();
+      std::cerr << "\r" << "PARSE_LINE_FAIL line=" << line << "\n";
+      MaybePrintFileProgress(true);
+      skipCount++;
+      IncrementFileProgress();
+      continue;
+    }
+
+    if (!IsRegularFile(file))
+    {
+      ClearFileProgressLine();
+      std::cerr << "\r" << "NOT_REGULAR_FILE file=" << PathToUtf8(file) << "\n";
+      MaybePrintFileProgress(true);
+      skipCount++;
+      IncrementFileProgress();
+      continue;
+    }
+
+    checkedFileCount++;
+
+    if (ScanFile(file, out))
+      slowFileCount++;
+
+    IncrementFileProgress();
+
+    if (!out)
+    {
+      EndFileProgress();
+      std::cerr << "\r" << "temp list stream broken, stop pass2.\n";
+      in.close();
+      out.close();
+      DeleteFileIfExists(tmpList);
+      return 2;
+    }
+  }
+
+  EndFileProgress();
+
+  in.close();
+  out.close();
+
+  if (!out)
+  {
+    std::cerr << "\r" << "WRITE_TEMP_LIST_FAIL file="
+      << PathToUtf8(tmpList) << "\n";
+    DeleteFileIfExists(tmpList);
+    return 2;
+  }
+
+  if (!MoveFileExW(
+    tmpList.c_str(),
+    listFile.c_str(),
+    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+  {
+    std::cerr << "\r" << "REPLACE_LIST_FAIL file=" << PathToUtf8(listFile)
+      << " tmpList=" << PathToUtf8(tmpList)
+      << " error=" << LastErrorText() << "\n";
+    DeleteFileIfExists(tmpList);
+    return 2;
+  }
+
+  std::cout << "PASS2_DONE "
+    << "checkedFileCount=" << checkedFileCount
+    << " slowFileCount=" << slowFileCount
+    << " skip=" << skipCount
+    << "\n";
+
+  return 0;
+}
+
 // ============================================================
 // copy / rewrite
 // ============================================================
@@ -1381,10 +1511,12 @@ void PrintUsage()
   std::cout <<
     "Usage:\n"
     "  SsdFileRefresh.exe scan <root> <slow_files.txt>\n"
+    "  SsdFileRefresh.exe pass2 <slow_files.txt>\n"
     "  SsdFileRefresh.exe rewrite <slow_files.txt>\n"
     "\n"
     "Example:\n"
     "  SsdFileRefresh.exe scan D:\\ slow_files.txt\n"
+    "  SsdFileRefresh.exe pass2 slow_files.txt\n"
     "  SsdFileRefresh.exe rewrite slow_files.txt\n";
 }
 
@@ -1413,6 +1545,20 @@ int wmain(int argc, wchar_t* argv[])
     fs::path outputList = argv[3];
 
     return ScanRoot(root, outputList);
+  }
+
+  if (mode == L"pass2")
+  {
+    if (argc < 3)
+    {
+      std::cerr << "\r" << "pass2 mode requires: <slow_files.txt>\n";
+      PrintUsage();
+      return 1;
+    }
+
+    fs::path listFile = argv[2];
+
+    return Pass2FromList(listFile);
   }
 
   if (mode == L"rewrite")

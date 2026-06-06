@@ -2,9 +2,10 @@
 
 SsdFileRefresh is a small Windows console tool for finding files that are slow to read from storage and safely rewriting selected files.
 
-The tool has two modes:
+The tool has three modes:
 
 - `scan`: recursively reads regular files under a root path and writes slow-file entries to a list.
+- `pass2`: reads an existing slow-file list, checks those files again, writes remaining slow entries to a `.tmp` list, then renames it back to the original list.
 - `rewrite`: reads a slow-file list, copies each file to a temporary file, verifies SHA-256 hashes, preserves timestamps and attributes, then replaces the original file.
 
 During long operations, the console shows an in-place progress line:
@@ -48,12 +49,19 @@ Rewrite files listed in a slow-file list:
 SsdFileRefresh.exe rewrite slow_files.txt
 ```
 
+Run a second pass after scanning, filtering out entries that are no longer slow:
+
+```powershell
+SsdFileRefresh.exe pass2 slow_files.txt
+```
+
 ## Output
 
 At startup, the tool prints the task it is about to run:
 
 ```text
 TASK scan root=... outputList=...
+TASK pass2 listFile=... tmpList=...
 TASK rewrite listFile=...
 ```
 
@@ -69,6 +77,7 @@ Completion summaries:
 
 ```text
 SCAN_DONE checkedFileCount=... slowFileCount=...
+PASS2_DONE checkedFileCount=... slowFileCount=... skip=...
 REWRITE_DONE ok=... fail=... skip=...
 ```
 

@@ -30,6 +30,7 @@ obj/
 # Tool output
 slow_files.txt
 slow_files.txt.bak
+slow_files.txt.tmp
 *.rewrite_tmp
 *.rewrite_bak
 
